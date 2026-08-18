@@ -1,0 +1,60 @@
+name: Deploy to GitHub Pages
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    pages: write
+    id-token: write
+
+# Only one Pages deploy at a time; cancel superseded runs.
+concurrency:
+    group: pages
+    cancel-in-progress: true
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: pnpm/action-setup@v4
+              with:
+                  version: 10
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: pnpm
+
+            # Enables GitHub Pages on first run (no manual Settings toggle needed).
+            - name: Configure Pages
+              uses: actions/configure-pages@v5
+
+            # UI-only install — packages/server and packages/components are unused,
+            # and skipping them avoids native builds (sqlite3, faiss-node) in CI.
+            - name: Install (UI only)
+              run: pnpm install --filter flowise-ui --frozen-lockfile
+
+            - name: Build
+              run: pnpm --filter flowise-ui build
+              env:
+                  # Assets must resolve under the project-site subpath, e.g. /agent-canvas/
+                  VITE_BASE: /${{ github.event.repository.name }}/
+
+            - uses: actions/upload-pages-artifact@v3
+              with:
+                  path: packages/ui/build
+
+    deploy:
+        needs: build
+        runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - id: deployment
+              uses: actions/deploy-pages@v4
